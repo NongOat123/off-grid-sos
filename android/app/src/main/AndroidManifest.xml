@@ -48,10 +48,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
-        android:label="Off-Grid SOS 🆘"
+        android:label="Off-Grid SOS"
         android:name="${applicationName}"
-        android:icon="@android:drawable/ic_dialog_alert"
-        android:roundIcon="@android:drawable/ic_dialog_alert">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"> <!-- แก้: ใช้ไอคอนเดียวกันชั่วคราว กัน error ไม่มี ic_launcher_round -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

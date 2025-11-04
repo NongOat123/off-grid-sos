@@ -69,13 +69,21 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^3.0.0                  # ตรวจโค้ดตามกฎแนะนำ
+  flutter_launcher_icons: ^0.13.1                 # สร้างไอคอนแอป (Adaptive icon Android)
 
-  # The "flutter_lints" package below contains a set of recommended lints to
-  # encourage good coding practices. The lint set provided by the package is
-  # activated in the `analysis_options.yaml` file located at the root of your
-  # package. See that file for information about deactivating specific lint
-  # rules and activating additional ones.
-  flutter_lints: ^3.0.0
+# คอนฟิกสำหรับ flutter_launcher_icons (อยู่ระดับ root ของไฟล์ ไม่ใช่ใต้ dev_dependencies)
+# วางรูปไว้ที่: d:\off_grid_sos\assets\icon.png และ d:\off_grid_sos\assets\icon_foreground.png
+# จากนั้นรัน:
+#   flutter pub get
+#   flutter pub run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true                                   # สร้างไอคอนสำหรับ Android เท่านั้น
+  image_path: assets/icon.png                     # ไฟล์หลัก (1024x1024)
+  adaptive_icon_foreground: assets/icon_foreground.png  # เลเยอร์หน้า (โปร่งใสจริง)
+  adaptive_icon_background: "#D32F2F"             # สีพื้นหลัง (แดง SOS)
+  adaptive_icon_monochrome: assets/icon_monochrome.png  # เลเยอร์โมโนโครมสำหรับ Android 13+ (Themed icons)
+  min_sdk_android: 21
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -119,4 +127,4 @@ flutter:
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
   assets:
-    - .env
+    - .env                                        # ใช้เฉพาะไฟล์ .env

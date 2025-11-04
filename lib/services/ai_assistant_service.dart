@@ -26,6 +26,10 @@ class AiAssistantService extends ChangeNotifier {
   String? _lastError;
   String? get lastError => _lastError;
 
+  // เพิ่ม: ธงบอกว่ามีคีย์ที่ใช้งานได้หรือไม่ (จากการ init ล่าสุด)
+  bool _hasApiKey = false;
+  bool get hasApiKey => _hasApiKey;
+
   AiAssistantService() {
     _initModel();
   }
@@ -35,7 +39,15 @@ class AiAssistantService extends ChangeNotifier {
   void _initModel() {
     // ใช้ dart-define ก่อน ถ้าไม่มีค่อยอ่านจาก .env (สะดวกตอน dev)
     final key = _apiKey.isNotEmpty ? _apiKey : (dotenv.env['GEMINI_API_KEY'] ?? '');
-    if (key.isEmpty) return; // ไม่มีคีย์ -> ทำออฟไลน์อย่างเดียว
+    _hasApiKey = key.isNotEmpty; // อัปเดตสถานะพบคีย์
+    if (key.isEmpty) {
+      // บันทึกสาเหตุไว้เพื่อช่วย debug (เช่น ลืมใส่คีย์)
+      _lastError = 'ไม่มี GEMINI_API_KEY (ใช้ .env หรือ --dart-define)';
+      _model = null;
+      _chat = null;
+      debugPrint('[AI] init: hasApiKey=$_hasApiKey onlineEnabled=$onlineEnabled lastError=$_lastError');
+      return; // ไม่มีคีย์ -> ทำออฟไลน์อย่างเดียว
+    }
 
     _model = GenerativeModel(
       model: 'gemini-1.5-flash', // เลือกโมเดลเร็ว/เบา
@@ -47,30 +59,89 @@ class AiAssistantService extends ChangeNotifier {
       ),
     );
     _chat = _model!.startChat(history: []); // เริ่มเซสชันแชตใหม่
+    _lastError = null;
+    debugPrint('[AI] init: hasApiKey=$_hasApiKey onlineEnabled=$onlineEnabled');
+  }
+
+  /// สรุปสถานะ AI ตอนนี้ (ช่วยตรวจ: มีคีย์ไหม/ออนไลน์ไหม/เครือข่ายอะไร/ข้อผิดพลาดล่าสุด)
+  Future<String> diagnostics() async {
+    final conn = await Connectivity().checkConnectivity();
+    // แปลงชื่อ enum แบบปลอดภัย (ไม่ใช้ .name เพื่อกัน error ของตัววิเคราะห์)
+    String enumName(Object e) {
+      final s = e.toString();
+      final i = s.lastIndexOf('.');
+      return i >= 0 && i + 1 < s.length ? s.substring(i + 1) : s;
+    }
+
+    String connTxt;
+    if (conn is List<ConnectivityResult>) {
+      connTxt = '[${conn.map(enumName).join(',')}]';
+    } else if (conn is ConnectivityResult) {
+      connTxt = enumName(conn);
+    } else {
+      connTxt = 'unknown';
+    }
+
+    final info =
+        'สถานะ AI\n- hasApiKey: ${hasApiKey ? "true" : "false"}\n- onlineEnabled(model): ${onlineEnabled ? "true" : "false"}\n- connectivity: $connTxt\n- lastError: ${_lastError ?? "-"}';
+    debugPrint('[AI] diagnostics -> $info');
+    return info;
   }
 
   /// ถามคำถาม (ลำดับเหตุการณ์):
   /// 1) เก็บคำถามผู้ใช้ลง history เพื่อแสดงทันที
-  /// 2) ตรวจว่า “อยู่บน Wi‑Fi และมีโมเดล” ไหม
-  ///    - ถ้าใช่: “กำลังติดต่อโมเดล” แล้วนำคำตอบที่ได้มาเติม + แนบคำเตือน 1669
-  ///    - ถ้าไม่ใช่/ผิดพลาด: ใช้ “คำแนะนำออฟไลน์” เป็นคำตอบสำรอง
-  /// 3) อัปเดต history และแจ้ง UI
+  /// 2) ตรวจว่า “อยู่บน Wi‑Fi และมีโมเดล” ไหม (รองรับ connectivity_plus v6 ที่คืนค่าเป็นลิสต์)
+  /// 3) ออนไลน์ -> ส่งไปโมเดล | ไม่พร้อม -> ตอบออฟไลน์
   Future<String> ask(String text) async {
     final q = text.trim();
     if (q.isEmpty) return 'พิมพ์คำถามเกี่ยวกับเหตุฉุกเฉินได้เลย เช่น เลือดออกมาก ทำอย่างไร';
+
+    // คำสั่งลัด: ขอสถานะ AI (พิมพ์ในห้องแชท)
+    if (q == '/ai:diag' || q == '/ai:status') {
+      final info = await diagnostics();
+      _history.add(AiEntry(role: AiRole.user, text: q));
+      _history.add(AiEntry(role: AiRole.bot, text: info));
+      notifyListeners();
+      return info;
+    }
 
     _history.add(AiEntry(role: AiRole.user, text: q));
     notifyListeners();
 
     try {
-      // บังคับใช้งานเฉพาะ Wi‑Fi เพื่อลดค่าบริการ/เสถียรภาพ
+      // กันพลาด: ถ้ายังไม่ได้ init โมเดล (เช่น .env เพิ่งโหลด) ให้ลองอีกครั้ง
+      if (_chat == null) {
+        _initModel();
+      }
+
+      // รองรับทั้งผลเดี่ยวและลิสต์ (connectivity_plus v6)
       final conn = await Connectivity().checkConnectivity();
-      final onWifi = conn == ConnectivityResult.wifi;
+      bool onWifi = false;
+      if (conn is List<ConnectivityResult>) {
+        // ถือว่า Wi‑Fi ใช้งานได้ เมื่อมี wifi หรือ ethernet; vpn ก็อนุโลม (ส่วนใหญ่ทับบน Wi‑Fi)
+        onWifi = conn.contains(ConnectivityResult.wifi) ||
+                 conn.contains(ConnectivityResult.ethernet) ||
+                 conn.contains(ConnectivityResult.vpn);
+      } else if (conn is ConnectivityResult) {
+        onWifi = (conn == ConnectivityResult.wifi) || (conn == ConnectivityResult.ethernet);
+      }
+
+      // ถ้าไม่พร้อมออนไลน์ ให้ตอบโหมดออฟไลน์ + บอกเหตุผล
       if (!onWifi || _chat == null) {
-        // โหมดออฟไลน์: สรุปแนวปฐมพยาบาล + ย้ำเบอร์ติดต่อฉุกเฉิน
-        final reply = _offlineAdvice(q.toLowerCase()) + '\n\nหากอาการรุนแรง โทร 1669 ทันที';
+        String reason = '';
+        if (!hasApiKey) {
+          reason = 'โหมดออฟไลน์: ไม่พบ GEMINI_API_KEY';
+        } else if (!onWifi) {
+          reason = 'โหมดออฟไลน์: ไม่ได้เชื่อมต่อ Wi‑Fi';
+        } else if (_chat == null) {
+          reason = 'โหมดออฟไลน์: เซสชันโมเดลยังไม่พร้อม';
+        }
+        final advice = _offlineAdvice(q.toLowerCase());
+        final reply = '$reason\n$advice\n\nหากอาการรุนแรง โทร 1669 ทันที';
+
         _history.add(AiEntry(role: AiRole.bot, text: reply));
         notifyListeners();
+        debugPrint('[AI] offline-reply reason="${reason.replaceAll('\n', ' ')}"');
         return reply;
       }
 
@@ -91,6 +162,7 @@ class AiAssistantService extends ChangeNotifier {
       final reply = _offlineAdvice(q.toLowerCase()) + '\n\nหากอาการรุนแรง โทร 1669 ทันที';
       _history.add(AiEntry(role: AiRole.bot, text: reply));
       notifyListeners();
+      debugPrint('[AI] error="$e" -> offline fallback');
       return reply;
     }
   }

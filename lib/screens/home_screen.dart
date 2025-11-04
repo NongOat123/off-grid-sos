@@ -117,7 +117,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Off-Grid SOS'),
+        // เพิ่มอีโมจิ SOS ให้เด่นขึ้น (ช่วยยืนยันกับผู้ใช้ว่าธีมใหม่ถูกใช้แล้ว)
+        title: const Text('🆘 Off-Grid SOS'),
         backgroundColor: Colors.red,
         foregroundColor: Colors.white,
         actions: [
