@@ -1,0 +1,87 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.off_grid_sos">
+
+    <!-- สิทธิ์ที่ใช้สำหรับ Nearby Connections -->
+    <!-- ใช้กับ Android 11 ลงไป: อนุญาตใช้ Bluetooth (ยังคงใส่เพื่อรองรับเวอร์ชันเก่า) -->
+    <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <!-- ใช้กับ Android 11 ลงไป: สิทธิ์แอดมิน Bluetooth (สำหรับสแกน/ค้นหา/เชื่อมต่อแบบเก่า) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+    <!-- Android 12+ (API 31 ขึ้นไป): สแกนอุปกรณ์ Bluetooth ใกล้เคียงเพื่อค้นหา peer
+         ใส่ neverForLocation เพื่อยืนยันว่าไม่ได้ใช้เพื่ออนุมานตำแหน่งที่ตั้ง -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"/>
+    <!-- Android 12+: เชื่อมต่อ/สื่อสารกับอุปกรณ์ Bluetooth ที่พบ -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Android 12+: ประกาศ/โฆษณาให้เครื่องอื่นค้นพบ (advertising) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <!-- อ่านสถานะ Wi‑Fi (ใช้ดูว่าเปิด/ปิด, และช่วย Nearby เลือกช่องทางส่งข้อมูล) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <!-- เปลี่ยนแปลงสถานะ Wi‑Fi (เช่น เปิด/ปิด P2P/Hotspot ที่จำเป็นต่อ Nearby) -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <!-- ขอพิกัดแม่นยำ (GPS) เพื่อแนบตำแหน่งใน SOS/แชร์ตำแหน่ง และสำหรับสแกน BLE บน Android รุ่นเก่า -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- ขอพิกัดคร่าวๆ (เครือข่าย) เผื่อกรณีไม่ต้องใช้ GPS แม่นยำ -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Android 13+ (API 33 ขึ้นไป): สิทธิ์ค้นหาอุปกรณ์ผ่าน Wi‑Fi Nearby (เช่น Wi‑Fi Direct) -->
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"/>
+    <!-- เข้าถึงอินเทอร์เน็ต (ซิงก์ข้อความ/อัปโหลดไฟล์ Supabase, Firebase, เรียก AI, โหลดแผนที่) -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- เปิดกล้อง (ถ้าต้องการถ่ายภาพ/วิดีโอจากแอปโดยตรง) -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- อัดเสียง (ใช้บันทึกเสียงส่งเป็นไฟล์) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+
+    <!-- Android 13+ (แยกการอ่านสื่อเป็นกลุ่ม): รูปภาพ -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <!-- Android 13+: วิดีโอ -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <!-- Android 13+: ไฟล์เสียง/เพลง -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+
+    <!-- สำหรับ Android 12 ลงไป: อ่านไฟล์จากที่เก็บ (เช่น เลือกรูป/วิดีโอจากแกลเลอรี) -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"/>
+
+    <!-- ใช้งาน Foreground Service (ให้บริการค้นหา/เชื่อมต่อทำงานต่อเนื่อง พร้อมแจ้งเตือนคงอยู่) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Android 13+: อนุญาตให้แอปแสดงการแจ้งเตือน (จำเป็นต่อการแสดงแจ้งเตือนของ Foreground Service) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+
+    <application
+        android:label="Off-Grid SOS 🆘"
+        android:name="${applicationName}"
+        android:icon="@android:drawable/ic_dialog_alert"
+        android:roundIcon="@android:drawable/ic_dialog_alert">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- ธีมเริ่มต้นของ Activity ขณะกำลังบูต Flutter UI -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- ห้ามลบ meta-data ด้านล่าง: ใช้โดย Flutter tool -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+
+    <!-- สำหรับระบุแอปที่สามารถประมวลผลข้อความ (ใช้โดย Flutter engine) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+    </queries>
+</manifest>

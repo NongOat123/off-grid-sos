@@ -1,0 +1,72 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# ===== ความลับ/คีย์/การตั้งค่าเครื่องส่วนตัว (ห้ามคอมมิต) =====
+.env                    # คีย์/โทเคนต่างๆ (Supabase/Gemini ฯลฯ)
+*.env                   # รองรับไฟล์ .env อื่นๆ
+.env.*                  # เช่น .env.local, .env.prod
+!.env.example           # ยกเว้นไฟล์ตัวอย่าง (ถ้ามี)
+
+# ===== Android/Firebase (ค่าบนเครื่องนักพัฒนา) =====
+android/local.properties        # พาธ SDK/ค่าบนเครื่อง
+android/key.properties          # คอนฟิกคีย์เซ็นแอป (local)
+**/*.keystore                   # ไฟล์คีย์เซ็นแอป (ห้ามแชร์)
+**/*.jks                        # ไฟล์คีย์เซ็นแอป (รูปแบบ JKS)
+android/app/google-services.json # คอนฟิก Firebase (หลีกเลี่ยงการแชร์คีย์โดยตรง)
+ios/Runner/GoogleService-Info.plist # ฝั่ง iOS (ป้องกันอนาคต)
+
+# ===== Flutter auto-gen/SDK cache =====
+.flutter-plugins                 # รายการปลั๊กอินที่เครื่องสร้างอัตโนมัติ
+# .flutter-plugins-dependencies # มีอยู่แล้วด้านบน
+.gradle/                         # แคช Gradle root
+android/.gradle/                 # แคช Gradle ฝั่ง Android
+
+# ===== อาร์ติแฟกต์แพ็กเกจ/ติดตั้ง (ไม่ต้องเก็บใน Git) =====
+android/app/**/*.apk
+android/app/**/*.aab
+
+# ===== FlutterFire auto file (ถ้ามี) =====
+lib/firebase_options.dart        # FlutterFire config ที่ gen ตามโปรเจกต์

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "436667646242",
+    "project_id": "off-grid-sos-30844",
+    "storage_bucket": "off-grid-sos-30844.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:436667646242:android:4d0cd2bd2cc2bbd96f257b",
+        "android_client_info": {
+          "package_name": "com.example.off_grid_sos"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGY6RMLtnxPFb5_d6cYE8PAbEeZJVp3Zg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
