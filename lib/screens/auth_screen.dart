@@ -4,6 +4,7 @@ import '../services/auth_service.dart'; // ฟังก์ชันสมัค�
 import 'package:url_launcher/url_launcher.dart'; // เปิดแอปโทร/ลิงก์จากปุ่มในหน้า
 import 'package:firebase_auth/firebase_auth.dart'; // ใช้อ่าน error code ของ FirebaseAuth เพื่อแสดงข้อความไทย
 import 'package:shared_preferences/shared_preferences.dart'; // เก็บค่าสวิตช์/แบบฟอร์มที่เครื่อง (ไม่ต้องต่อเน็ต)
+import '../services/connection_service.dart'; // เชื่อมต่อ Bluetooth/Internet
 
 /// หน้าตั้งค่า + เข้าสู่ระบบ/สมัครสมาชิก + โปรไฟล์ และ Multi-hop settings
 /// - โหมดฟอร์ม: ล็อกอิน/สมัคร -> เมื่อสำเร็จจะโหลดโปรไฟล์จาก Firestore
@@ -144,91 +145,163 @@ class _SettingsScreenState extends State<SettingsScreen> {
   /// ฟอร์มล็อกอิน/สมัครสมาชิก:
   /// - อีเมล/รหัสผ่าน
   /// - สลับโหมดด้วยปุ่มด้านล่าง
+  /// - ใต้ฟอร์ม: แสดงส่วน “ตั้งค่าที่ใช้ได้ทันที (ไม่ต้องล็อกอิน)"
   Widget _buildAuthForm() {
     final title = isLogin ? 'เข้าสู่ระบบ' : 'สมัครสมาชิก';
-    return Form(
-      key: _formKey,
-      child: Column(
-        children: [
-          if (_error != null)
-            Container(
-              padding: const EdgeInsets.all(12),
-              margin: const EdgeInsets.only(bottom: 12),
-              decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(8)),
-              child: Text(_error!, style: const TextStyle(color: Colors.red)),
-            ),
-          if (!isLogin)
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'ชื่อที่แสดง', border: OutlineInputBorder()),
-              validator: (v) => (v == null || v.trim().isEmpty) ? 'กรอกชื่อที่แสดง' : null,
-            ),
-          if (!isLogin) const SizedBox(height: 12),
-          TextFormField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(labelText: 'อีเมล', border: OutlineInputBorder()),
-            validator: (v) {
-              if (v == null || v.trim().isEmpty) return 'กรอกอีเมล';
-              if (!v.contains('@')) return 'อีเมลไม่ถูกต้อง';
-              return null;
-            },
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _password,
-            obscureText: true,
-            decoration: const InputDecoration(labelText: 'รหัสผ่าน', border: OutlineInputBorder()),
-            validator: (v) => (v == null || v.length < 6) ? 'รหัสผ่านอย่างน้อย 6 ตัวอักษร' : null,
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: _loading ? null : _submitAuth,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              if (_error != null)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(8)),
+                  child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                ),
+              if (!isLogin)
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'ชื่อที่แสดง', border: OutlineInputBorder()),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'กรอกชื่อที่แสดง' : null,
+                ),
+              if (!isLogin) const SizedBox(height: 12),
+              TextFormField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'อีเมล', border: OutlineInputBorder()),
+                validator: (v) {
+                  if (v == null || v.trim().isEmpty) return 'กรอกอีเมล';
+                  if (!v.contains('@')) return 'อีเมลไม่ถูกต้อง';
+                  return null;
+                },
               ),
-              child: Text(_loading ? 'กำลังดำเนินการ...' : title),
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (isLogin)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _password,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'รหัสผ่าน', border: OutlineInputBorder()),
+                validator: (v) => (v == null || v.length < 6) ? 'รหัสผ่านอย่างน้อย 6 ตัวอักษร' : null,
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _loading ? null : _submitAuth,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: Text(_loading ? 'กำลังดำเนินการ...' : title),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (isLogin)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _loading
+                        ? null
+                        : () async {
+                            if (_email.text.trim().isEmpty) {
+                              setState(() => _error = 'กรอกอีเมลก่อนเพื่อรีเซ็ตรหัสผ่าน');
+                              return;
+                            }
+                            try {
+                              await context.read<AuthService>().resetPassword(_email.text.trim());
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ส่งอีเมลรีเซ็ตรหัสผ่านแล้ว')));
+                            } catch (e) {
+                              setState(() => _error = e.toString());
+                            }
+                          },
+                    child: const Text('ลืมรหัสผ่าน?'),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              TextButton(
                 onPressed: _loading
                     ? null
-                    : () async {
-                        if (_email.text.trim().isEmpty) {
-                          setState(() => _error = 'กรอกอีเมลก่อนเพื่อรีเซ็ตรหัสผ่าน');
-                          return;
-                        }
-                        try {
-                          await context.read<AuthService>().resetPassword(_email.text.trim());
-                          if (!mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ส่งอีเมลรีเซ็ตรหัสผ่านแล้ว')));
-                        } catch (e) {
-                          setState(() => _error = e.toString());
-                        }
-                      },
-                child: const Text('ลืมรหัสผ่าน?'),
+                    : () => setState(() {
+                          isLogin = !isLogin;
+                          _error = null;
+                        }),
+                child: Text(isLogin ? 'ยังไม่มีบัญชี? สมัครสมาชิก' : 'มีบัญชีแล้ว? เข้าสู่ระบบ'),
               ),
-            ),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: _loading
-                ? null
-                : () => setState(() {
-                      isLogin = !isLogin;
-                      _error = null;
-                    }),
-            child: Text(isLogin ? 'ยังไม่มีบัญชี? สมัครสมาชิก' : 'มีบัญชีแล้ว? เข้าสู่ระบบ'),
+            ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 16),
+
+        // เพิ่ม: ส่วนที่ให้ใช้งานได้ทันที โดยไม่ต้องล็อกอิน
+        _publicSections(),
+      ],
+    );
+  }
+
+  // ใหม่: ส่วน “ตั้งค่าที่ใช้ได้ทันที” ใช้ซ้ำได้ทั้งโหมดไม่ล็อกอินและหน้าโปรไฟล์
+  Widget _publicSections() {
+    final name = context.read<AuthService>().displayName;
+    final rescuePref = context.watch<ConnectionService>().rescueModePreferred;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // สวิตช์ "โหมดกู้ภัย"
+        Card(
+          child: SwitchListTile(
+            title: const Text('เปิดโหมดกู้ภัย'),
+            subtitle: const Text('เมื่อเปิด ระบบจะแสดงสถานะเป็น “กู้ภัย” เมื่อเชื่อมต่อ ถ้าปิดจะแสดงเป็น “SOS”'),
+            value: rescuePref,
+            onChanged: (v) async {
+              await context.read<ConnectionService>().setRescueModePreferred(v, myName: name);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(v ? 'เปิดโหมดกู้ภัย' : 'ปิดโหมดกู้ภัย')),
+              );
+            },
+            secondary: const Icon(Icons.volunteer_activism),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // วิธีใช้ Wi‑Fi Direct/Hotspot
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('วิธีใช้ Wi‑Fi Direct/Hotspot'),
+            subtitle: const Text('Nearby จะเลือกให้เองอัตโนมัติ'),
+            trailing: TextButton.icon(
+              onPressed: _showNearbyLinkHelp,
+              icon: const Icon(Icons.help_outline),
+              label: const Text('ดูวิธีใช้'),
+            ),
+            onTap: _showNearbyLinkHelp,
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // เบอร์ฉุกเฉินมาตรฐาน
+        Card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const ListTile(
+                title: Text('เบอร์ติดต่อฉุกเฉิน'),
+                subtitle: Text('กดเพื่อโทรออก'),
+              ),
+              const Divider(height: 1),
+              _emergencyTile('โรงพยาบาลฉุกเฉิน (EMS)', '1669'),
+              _emergencyTile('ตำรวจ', '191'),
+              _emergencyTile('ดับเพลิง', '199'),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -309,6 +382,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 10),
 
+        // สวิตช์ "โหมดกู้ภัย"
+        Card(
+          child: SwitchListTile(
+            title: const Text('เปิดโหมดกู้ภัย'),
+            subtitle: const Text('เมื่อเปิด ระบบจะแสดงสถานะเป็น “กู้ภัย” เมื่อเชื่อมต่อ ถ้าปิดจะแสดงเป็น “SOS”'),
+            value: context.watch<ConnectionService>().rescueModePreferred,
+            onChanged: (v) async {
+              final name = context.read<AuthService>().displayName;
+              await context.read<ConnectionService>().setRescueModePreferred(v, myName: name);
+              if (!mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(v ? 'เปิดโหมดกู้ภัย' : 'ปิดโหมดกู้ภัย')),
+              );
+            },
+            secondary: const Icon(Icons.volunteer_activism),
+          ),
+        ),
+
+        const SizedBox(height: 10),
         // เพิ่ม: โน้ตแจ้งว่าระบบส่งต่อทำงานอัตโนมัติ (ไม่มีสวิตช์ให้ตั้งค่า)
         Container(
           width: double.infinity,
@@ -328,6 +420,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
+        // การ์ดวิธีใช้ Wi‑Fi Direct/Hotspot (ย้ายมาที่หน้า Settings)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('วิธีใช้ Wi‑Fi Direct/Hotspot'),
+            subtitle: const Text('Nearby จะเลือกให้เองอัตโนมัติ'),
+            trailing: TextButton.icon(
+              onPressed: _showNearbyLinkHelp,
+              icon: const Icon(Icons.help_outline),
+              label: const Text('ดูวิธีใช้'),
+            ),
+            onTap: _showNearbyLinkHelp,
           ),
         ),
 
@@ -375,6 +483,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  // Dialog อธิบายการทำงาน Wi‑Fi Direct/Hotspot ผ่าน Nearby
+  void _showNearbyLinkHelp() {
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('วิธีใช้ Wi‑Fi Direct / Hotspot'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('แอพใช้ Google Nearby Connections เลือกเส้นทางลิงก์ให้อัตโนมัติ:\n'
+                  '• ค้นหาด้วย Bluetooth/BLE ก่อน\n'
+                  '• เมื่อเชื่อมต่อจะ “อัปเกรดลิงก์” เป็น Wi‑Fi (Wi‑Fi Direct หรือ Hotspot) ตามที่เครื่อง/OS รองรับ'),
+              SizedBox(height: 8),
+              Text('วิธีใช้งาน', style: TextStyle(fontWeight: FontWeight.bold)),
+              SizedBox(height: 4),
+              Text('1) เปิด Wi‑Fi และ Location บนทั้งสองเครื่อง'),
+              Text('2) หน้า “อุปกรณ์” เปิดอย่างน้อยหนึ่งฝั่ง: กระจายสัญญาณ (Advertising) และอีกฝั่ง “ค้นหาอุปกรณ์” (Discovery)'),
+              Text('3) แตะเชื่อมต่อจากรายการอุปกรณ์ที่พบ'),
+              Text('4) เมื่อขึ้นว่า “เชื่อมต่อแล้ว” การส่งข้อมูลจะวิ่งผ่าน Wi‑Fi Direct/Hotspot โดยอัตโนมัติ (ไม่ต้องตั้ง SSID/รหัสผ่านเอง)'),
+              SizedBox(height: 8),
+              Text('หมายเหตุ', style: TextStyle(fontWeight: FontWeight.bold)),
+              SizedBox(height: 4),
+              Text('• ไม่สามารถ “บังคับ” เลือก Wi‑Fi Direct หรือ Hotspot ได้ ระบบจะเลือกให้ตามชิปเซ็ต/เวอร์ชัน Android'),
+              Text('• ถ้าเชื่อมต่อยาก: เอาเครื่องมาใกล้กัน, เปิดหน้าจอระหว่างจับคู่ครั้งแรก, ปิดโหมดประหยัดพลังงาน/แบตเตอรี่, เปิด Wi‑Fi/Location ให้ครบ'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('ปิด')),
+        ],
+      ),
+    );
+  }
+
   Widget _emergencyTile(String label, String phone) {
     return ListTile(
       leading: const Icon(Icons.call),
@@ -402,11 +545,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
         foregroundColor: Colors.white,
       ),
       body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: loggedIn ? _buildProfileForm() : _buildAuthForm(),
+        child: RefreshIndicator(
+          onRefresh: () async {
+            if (loggedIn) {
+              await _loadProfileIntoForm(); // โหลดโปรไฟล์ใหม่
+            }
+            if (mounted) setState(() {}); // รีเพนท์
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: loggedIn ? _buildProfileForm() : _buildAuthForm(),
+            ),
           ),
         ),
       ),

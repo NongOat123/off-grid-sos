@@ -83,8 +83,23 @@ class _HomeScreenState extends State<HomeScreen> {
         // รับข้อความจาก Nearby แล้วส่งเข้า MessageService
         msgSvc.addMessage(msg);
       });
+      connectionService.setOnMarkSent((threadId, messageId) {
+        msgSvc.markSent(threadId, messageId);
+      });
+      // ใหม่: เมื่อทราบเพื่อน/ได้ deviceId -> สร้างห้องล่วงหน้า
+      connectionService.setOnEnsureThread((tid) {
+        msgSvc.ensureThreadExists(tid);
+      });
       await connectionService.startAdvertising();
       await connectionService.startBrowsing();
+
+      // ตั้ง Presence ตามสวิตช์โหมดกู้ภัยที่ผู้ใช้ตั้งไว้
+      final name = context.read<AuthService>().displayName;
+      final prefRescue = connectionService.rescueModePreferred;
+      connectionService.setPresenceMode(
+        prefRescue ? PresenceMode.rescue : PresenceMode.sos,
+        myName: name,
+      );
     } else {
       _showPermissionDialog();
     }
@@ -119,8 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         // เพิ่มอีโมจิ SOS ให้เด่นขึ้น (ช่วยยืนยันกับผู้ใช้ว่าธีมใหม่ถูกใช้แล้ว)
         title: const Text('🆘 Off-Grid SOS'),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.red,   // แถบหัวสีแดง: ทำให้ผู้ใช้รู้สึกถึง "โหมดช่วยเหลือ/ฉุกเฉิน"
+        foregroundColor: Colors.white, // ตัวหนังสือและไอคอนบนแถบหัวเป็น "สีขาว" เพื่อความคมชัด
         actions: [
           IconButton(
             tooltip: 'ตั้งชื่อผู้ใช้',
@@ -185,8 +200,8 @@ class _HomeScreenState extends State<HomeScreen> {
         top: false,
         child: BottomNavigationBar(
           type: BottomNavigationBarType.fixed,
-          backgroundColor: Colors.white,
-          elevation: 8,
+          backgroundColor: Colors.white, // แถบนำทางล่างพื้นสีขาว: ดูสะอาดตา อ่านชื่อแท็บง่าย
+          elevation: 8,                  // เงาจางๆ ใต้แถบ: ช่วยแยกชั้น UI ระหว่างเนื้อหาและแท็บ
           currentIndex: _currentIndex,
           onTap: (index) {
             if (index == 3) {
@@ -200,19 +215,19 @@ class _HomeScreenState extends State<HomeScreen> {
           items: const [
             BottomNavigationBarItem(
               icon: Icon(Icons.devices),
-              label: 'อุปกรณ์',
+              label: 'อุปกรณ์',     // ไอคอน+ชื่อแท็บ: ชี้ชัดว่าหน้านี้ใช้จัดการ "อุปกรณ์ใกล้เคียง"
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.chat),
-              label: 'แชท',
+              label: 'แชท',         // ใช้สนทนา/ส่งข้อความ/สื่อ
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.health_and_safety),
-              label: 'AI ช่วยเหลือ',
+              label: 'AI ช่วยเหลือ', // ถาม-ตอบคำแนะนำฉุกเฉินกับผู้ช่วย AI
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.settings), // เปลี่ยนไอคอน
-              label: 'ตั้งค่า',            // เปลี่ยนชื่อแท็บ
+              icon: Icon(Icons.settings),
+              label: 'ตั้งค่า',       // จัดการบัญชี/โปรไฟล์/การตั้งค่า
             ),
           ],
         ),

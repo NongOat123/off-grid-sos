@@ -577,6 +577,16 @@ class MessageService extends ChangeNotifier {
       _box!.put(_keyThread(_activeThreadId!), const <Map<String, dynamic>>[]);
     }
   }
+
+  // สร้างห้องว่างล่วงหน้า (โชว์ใน dropdown ได้แม้ยังไม่มีข้อความ)
+  Future<void> ensureThreadExists(String threadId) async {
+    if (threadId.isEmpty) return;
+    _threads.putIfAbsent(threadId, () => <Message>[]);
+    _activeThreadId ??= threadId;
+    notifyListeners();
+    // persist ห้องว่าง (ให้เปิดแอปครั้งหน้าเห็นชื่อห้อง)
+    await _saveLocalThread(threadId, _threads[threadId]!);
+  }
 } // <-- ปิดคลาส MessageService ให้จบตรงนี้เท่านั้น
 
 /// รูปแบบข้อมูลคิวรอซิงก์ (เก็บ json + threadId) เพื่อดันขึ้น Cloud ภายหลัง

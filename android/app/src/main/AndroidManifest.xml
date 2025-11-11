@@ -47,6 +47,18 @@
     <!-- Android 13+: อนุญาตให้แอปแสดงการแจ้งเตือน (จำเป็นต่อการแสดงแจ้งเตือนของ Foreground Service) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
+    <!-- ประกาศว่ามีฮาร์ดแวร์ Bluetooth LE / Wi‑Fi Direct (ไม่บังคับมี) เพื่อให้ระบบทราบความสามารถของเครื่อง -->
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>
+
+    <!-- อนุญาตไม่ให้เครื่องหลับ (ปลุก CPU/Wi‑Fi) ระหว่างทำงานใน Foreground Service เพื่อความเสถียร -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+
+    <!-- Android 14+ (API 34+): ประเภทสิทธิ์ของ Foreground Service ที่ต้องขอเพื่อให้เริ่มบริการได้ -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+
     <application
         android:label="Off-Grid SOS"
         android:name="${applicationName}"

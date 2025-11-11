@@ -116,19 +116,20 @@ class MyApp extends StatelessWidget {
       ],
       child: MaterialApp(
         title: 'Off-Grid SOS',
+        debugShowCheckedModeBanner: false,
         theme: base.copyWith(
           // ฟอนต์ไทยเดิม (ใช้ GoogleFonts เพื่อกำหนด TextTheme)
           textTheme: GoogleFonts.notoSansThaiTextTheme(base.textTheme),
 
           scaffoldBackgroundColor: cs.surface,
           appBarTheme: AppBarTheme(
-            backgroundColor: cs.primary,
-            foregroundColor: cs.onPrimary,
+            backgroundColor: cs.primary,   // กำหนดสีพื้นหลังหัวแอป "ทุกหน้า" เป็นสีหลัก (แดง SOS)
+            foregroundColor: cs.onPrimary, // กำหนดสีตัวหนังสือ/ไอคอนบนหัวแอปเป็น "สีตัดกับพื้น" (ขาว) ให้อ่านง่าย
             elevation: 0,
-            centerTitle: true,
+            centerTitle: true,             // จัดกึ่งกลางหัวเรื่อง (ดูเรียบร้อย)
             systemOverlayStyle: SystemUiOverlayStyle.light,
             shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+              borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)), // มุมโค้งเล็กน้อย ดูเป็นมิตร
             ),
           ),
           inputDecorationTheme: base.inputDecorationTheme.copyWith(
@@ -199,7 +200,7 @@ class MyApp extends StatelessWidget {
           GlobalCupertinoLocalizations.delegate,
           GlobalWidgetsLocalizations.delegate,
         ],
-        home: const AuthGate(), // เปลี่ยนเป็น AuthGate
+        home: const AuthGate(),
       ),
     );
   }

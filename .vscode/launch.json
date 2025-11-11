@@ -1,11 +1,9 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    // ใช้ IntelliSense เพื่อดูคุณสมบัติที่ตั้งค่าได้
+    // เอาเมาส์ชี้เพื่อดูคำอธิบายของแต่ละฟิลด์
+    // ดูรายละเอียดเพิ่มเติม: https://go.microsoft.com/fwlink/?linkid=830387
     "version": "0.2.0",
     "configurations": [
-        
-
         {
             "name": "off_grid_sos",
             "request": "launch",

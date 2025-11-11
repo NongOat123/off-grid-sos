@@ -19,14 +19,15 @@ import '../services/connection_service.dart'; // ส่งข้อความ/
 import '../services/auth_service.dart'; // อ่านชื่อผู้ใช้แสดงผล
 import '../models/message.dart'; // Enum/Model ของข้อความในแชท
 import 'location_map_screen.dart'; // หน้าแผนที่เต็มเมื่อกดพรีวิวตำแหน่ง
-import 'package:flutter/foundation.dart'; // kDebugMode สำหรับสลับ Demo mode
 
 /// หน้าจอแชทหลัก
 /// - ใช้ Nearby ติดต่ออุปกรณ์ใกล้เคียง ส่งข้อความ/ไฟล์แบบ hop
 /// - Demo mode: ใช้ทดสอบซิงก์ Cloud/หน้าตา UI ได้โดยไม่ต้องเชื่อมต่อจริง
 /// - ฟองข้อความสื่อ/ตำแหน่งถูกทำให้ “เด่นและกดใช้งานได้”
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key});
+  // เพิ่ม: ใช้แชทแบบฝังในแท็บ (true) หรือเป็นหน้าเดี่ยวพร้อม Scaffold (false)
+  final bool embedded;
+  const ChatScreen({super.key, this.embedded = true});
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -42,8 +43,8 @@ class _ChatScreenState extends State<ChatScreen> {
   Timer? _alarmTimer;
   String? _lastThreadId;
   StreamSubscription<dynamic>? _connSub;
-  bool _demoMode = false; // เพิ่ม: โหมดเดโมจำลองข้อความขาเข้า
-  static const String _demoThreadId = 'demo_thread'; // เพิ่ม: thread ทดสอบคงที่
+  bool _broadcast = false; // เพิ่ม: โหมดส่งทุกอุปกรณ์
+  bool _showMore = false;  // เพิ่ม: ย่อ/ขยายส่วนหัว (รายละเอียดเพิ่มเติม)
 
   @override
   void initState() {
@@ -53,8 +54,16 @@ class _ChatScreenState extends State<ChatScreen> {
     /// - เมื่อส่งสำเร็จ -> markSent ใน local
     /// - เปิด watcher สถานะเน็ต เพื่อ “ออฟไลน์แล้วอยู่โหมด SOS” ให้ส่ง SOS อัตโนมัติ
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final conn = context.read<ConnectionService>();
       final msg = context.read<MessageService>();
+      final conn = context.read<ConnectionService>();
+      // ตั้ง active thread เริ่มต้น ถ้ายังไม่ได้เลือก
+      if (msg.activeThreadId == null && conn.primaryThreadId != null) {
+        msg.setActiveThread(conn.primaryThreadId);
+      }
+
+      // เพิ่ม: แจ้ง runtime id ให้ ConnectionService ใช้เป็นไอดีสำรองตลอดเซสชัน
+      conn.setRuntimeFallbackId(_userId);
+
       msg.ensureInitialized(); // subscribe connectivity + retry คิว
       conn.setOnIncomingMessage((incoming) {
         // ใส่ลง thread ที่สอดคล้อง (peerId จาก ConnectionService)
@@ -84,8 +93,6 @@ class _ChatScreenState extends State<ChatScreen> {
   void _startOfflineSOSWatcher() {
     _connSub?.cancel();
     _connSub = Connectivity().onConnectivityChanged.listen((event) async {
-      // ข้ามในโหมดเดโม
-      if (_demoMode) return;
       // รองรับทั้ง ConnectivityResult และ List<ConnectivityResult>
       bool offline = false;
       if (event is ConnectivityResult) {
@@ -121,15 +128,14 @@ class _ChatScreenState extends State<ChatScreen> {
       final connection = context.read<ConnectionService>();
       final localId = connection.myDeviceId ?? _userId;
       final senderName = context.read<AuthService>().displayName;
+      final threadId = context.read<MessageService>().activeThreadId ?? connection.primaryThreadId;
 
       // สร้างข้อความ SOS และเพิ่มลงรายการทันที
       final message = await messageService.createSOSMessage(localId, senderName);
-      final threadId = connection.primaryThreadId;
-
       messageService.addMessage(message, threadId: threadId);
 
       // พยายามส่งผ่าน Nearby
-      await connection.sendMessageJson(message);
+      await connection.sendMessageJson(message, targetThreadId: threadId);
 
       // ไม่ markSent ตรงนี้ ให้ callback จาก ConnectionService จัดการ (รองรับกรณีเข้าคิว)
       if (!mounted) return;
@@ -153,9 +159,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_messageController.text.trim().isEmpty) return;
     final messageService = context.read<MessageService>();
     final connection = context.read<ConnectionService>();
-    final localId = connection.myDeviceId ?? _userId;
+    final localId = connection.primarySelfId ?? _userId;
     final senderName = context.read<AuthService>().displayName;
-    final threadId = _demoMode ? _demoThreadId : connection.primaryThreadId; // แก้: ใช้ demo thread เมื่อเดโม
+    final activeTid = context.read<MessageService>().activeThreadId ?? connection.primaryThreadId;
+    final targetTid = _broadcast ? null : activeTid; // ส่งทุกอุปกรณ์เมื่อเปิด broadcast
 
     final message = await messageService.createTextMessage(
       _messageController.text.trim(),
@@ -163,37 +170,10 @@ class _ChatScreenState extends State<ChatScreen> {
       senderName,
     );
 
-    messageService.addMessage(message, threadId: threadId);
-    if (!_demoMode) {
-      await connection.sendMessageJson(message);
-    } else {
-      await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-    }
+    messageService.addMessage(message, threadId: activeTid);
+    await connection.sendMessageJson(message, targetThreadId: targetTid);
     if (!mounted) return;
     _messageController.clear();
-
-    // เพิ่ม: echo กลับเมื่อเปิด Demo mode
-    if (_demoMode) {
-      Future.delayed(const Duration(milliseconds: 500), () {
-        _injectIncomingText('ได้รับข้อความแล้ว: ${message.content}');
-      });
-    }
-  }
-
-  /// สร้างข้อความจำลอง "ขาเข้า" ใช้ใน Demo mode (ทดสอบ UI)
-  void _injectIncomingText(String text) {
-    final threadId = _demoThreadId; // แก้: บังคับใช้ demo thread
-    final m = Message(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      senderId: 'demo_peer',
-      senderName: 'อุปกรณ์ทดสอบ',
-      content: text,
-      type: MessageType.text,
-      timestamp: DateTime.now(),
-      status: MessageStatus.synced,
-      peerId: threadId,
-    );
-    context.read<MessageService>().addMessage(m, threadId: threadId);
   }
 
   /// ส่ง SOS ด้วยตนเอง:
@@ -201,17 +181,14 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _sendSOS() async {
     final messageService = context.read<MessageService>();
     final connection = context.read<ConnectionService>();
-    final localId = connection.myDeviceId ?? _userId;
+    final localId = connection.primarySelfId ?? _userId;
     final senderName = context.read<AuthService>().displayName;
+    final activeTid = context.read<MessageService>().activeThreadId ?? connection.primaryThreadId;
+    final targetTid = _broadcast ? null : activeTid;
 
     final message = await messageService.createSOSMessage(localId, senderName);
-    final threadId = _demoMode ? _demoThreadId : connection.primaryThreadId; // แก้
-    messageService.addMessage(message, threadId: threadId);
-    if (!_demoMode) {
-      await connection.sendMessageJson(message);
-    } else {
-      await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-    }
+    messageService.addMessage(message, threadId: activeTid);
+    await connection.sendMessageJson(message, targetThreadId: targetTid);
 
     if (!mounted) return;
     showDialog(
@@ -231,12 +208,6 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
     );
-
-    if (_demoMode) {
-      Future.delayed(const Duration(milliseconds: 600), () {
-        _injectIncomingText('รับ SOS แล้ว กำลังประสานงานช่วยเหลือ');
-      });
-    }
   }
 
   /// ส่งตำแหน่งปัจจุบัน:
@@ -244,22 +215,14 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _sendLocation() async {
     final messageService = context.read<MessageService>();
     final connection = context.read<ConnectionService>();
-    final localId = connection.myDeviceId ?? _userId;
+    final localId = connection.primarySelfId ?? _userId;
     final senderName = context.read<AuthService>().displayName;
+    final activeTid = context.read<MessageService>().activeThreadId ?? connection.primaryThreadId;
+    final targetTid = _broadcast ? null : activeTid;
 
     final message = await messageService.createLocationMessage(localId, senderName);
-    final threadId = _demoMode ? _demoThreadId : connection.primaryThreadId; // แก้
-    messageService.addMessage(message, threadId: threadId);
-    if (!_demoMode) {
-      await connection.sendMessageJson(message);
-    } else {
-      await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-    }
-    if (_demoMode) {
-      Future.delayed(const Duration(milliseconds: 600), () {
-        _injectIncomingText('รับตำแหน่งแล้ว ขอบคุณ');
-      });
-    }
+    messageService.addMessage(message, threadId: activeTid);
+    await connection.sendMessageJson(message, targetThreadId: targetTid);
   }
 
   /// เปิด/ปิดเสียงเตือน (สั่นจังหวะ)
@@ -352,11 +315,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final dest = p.join(tmp.path, 'img_${DateTime.now().millisecondsSinceEpoch}${p.extension(x.path)}');
     await x.saveTo(dest);
 
-    final threadId = _demoMode ? _demoThreadId : context.read<ConnectionService>().primaryThreadId; // แก้
+    final activeTid = context.read<MessageService>().activeThreadId ?? context.read<ConnectionService>().primaryThreadId;
+    final targetTid = _broadcast ? null : activeTid;
 
     final m = Message(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      senderId: connection.myDeviceId ?? _userId,
+      senderId: connection.primarySelfId ?? _userId,
       senderName: 'ฉัน',
       content: '',
       type: MessageType.media,
@@ -365,15 +329,8 @@ class _ChatScreenState extends State<ChatScreen> {
       mimeType: 'image/*',
       status: MessageStatus.pending,
     );
-    messageService.addMessage(m, threadId: threadId);
-    if (!_demoMode) {
-      await context.read<ConnectionService>().sendFile(File(dest), messageId: m.id);
-    } else {
-      await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-    }
-    if (_demoMode) {
-      Future.delayed(const Duration(milliseconds: 700), () => _injectIncomingText('ได้รับรูปภาพแล้ว'));
-    }
+    messageService.addMessage(m, threadId: activeTid);
+    await context.read<ConnectionService>().sendFile(File(dest), messageId: m.id, targetThreadId: targetTid);
   }
 
   /// เลือกวิดีโอ -> copy ไป temp -> บันทึก message -> ส่งไฟล์ (หรือ syncNow ใน Demo)
@@ -389,11 +346,12 @@ class _ChatScreenState extends State<ChatScreen> {
     final dest = p.join(tmp.path, 'vid_${DateTime.now().millisecondsSinceEpoch}${p.extension(x.path)}');
     await x.saveTo(dest);
 
-    final threadId = _demoMode ? _demoThreadId : context.read<ConnectionService>().primaryThreadId; // แก้
+    final activeTid = context.read<MessageService>().activeThreadId ?? context.read<ConnectionService>().primaryThreadId;
+    final targetTid = _broadcast ? null : activeTid;
 
     final m = Message(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
-      senderId: connection.myDeviceId ?? _userId,
+      senderId: connection.primarySelfId ?? _userId,
       senderName: 'ฉัน',
       content: '',
       type: MessageType.media,
@@ -402,15 +360,8 @@ class _ChatScreenState extends State<ChatScreen> {
       mimeType: 'video/*',
       status: MessageStatus.pending,
     );
-    messageService.addMessage(m, threadId: threadId);
-    if (!_demoMode) {
-      await context.read<ConnectionService>().sendFile(File(dest), messageId: m.id);
-    } else {
-      await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-    }
-    if (_demoMode) {
-      Future.delayed(const Duration(milliseconds: 700), () => _injectIncomingText('ได้รับวิดีโอแล้ว'));
-    }
+    messageService.addMessage(m, threadId: activeTid);
+    await context.read<ConnectionService>().sendFile(File(dest), messageId: m.id, targetThreadId: targetTid);
   }
 
   /// อัดเสียง 5 วินาที:
@@ -440,11 +391,12 @@ class _ChatScreenState extends State<ChatScreen> {
         final filePath = await _recorder.stop();
         if (filePath == null) return;
 
-        final threadId = _demoMode ? _demoThreadId : context.read<ConnectionService>().primaryThreadId; // แก้
+        final activeTid = context.read<MessageService>().activeThreadId ?? context.read<ConnectionService>().primaryThreadId;
+        final targetTid = _broadcast ? null : activeTid;
 
         final m = Message(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
-          senderId: connection.myDeviceId ?? _userId,
+          senderId: connection.primarySelfId ?? _userId,
           senderName: 'ฉัน',
           content: '',
           type: MessageType.media,
@@ -453,15 +405,8 @@ class _ChatScreenState extends State<ChatScreen> {
           mimeType: 'audio/*',
           status: MessageStatus.pending,
         );
-        messageService.addMessage(m, threadId: threadId);
-        if (!_demoMode) {
-          await context.read<ConnectionService>().sendFile(File(filePath), messageId: m.id);
-        } else {
-          await context.read<MessageService>().syncNow(); // เดโม: บังคับซิงก์ทันที
-        }
-        if (_demoMode) {
-          Future.delayed(const Duration(milliseconds: 700), () => _injectIncomingText('ได้รับไฟล์เสียงแล้ว'));
-        }
+        messageService.addMessage(m, threadId: activeTid);
+        await context.read<ConnectionService>().sendFile(File(filePath), messageId: m.id, targetThreadId: targetTid);
       } else {
         if (!mounted) return;
         ScaffoldMessenger.of(context)
@@ -492,21 +437,68 @@ class _ChatScreenState extends State<ChatScreen> {
     /// - ช่องพิมพ์และปุ่มส่ง
     final conn = context.watch<ConnectionService>();
     final isConnected = conn.hasConnection;
-    final canInteract = isConnected || _demoMode; // เพิ่ม: ปลดล็อก UI เมื่อเดโม
+    // เพิ่ม: ธงควบคุมการโต้ตอบ (ใช้แทนตัวแปรที่หายไป)
+    final bool canInteract = isConnected;
+    // เพิ่ม: สีตามโหมดกู้ภัย (น้ำเงินเมื่อกู้ภัย / แดงเมื่อ SOS)
+    final Color modeColor = conn.rescueModePreferred ? Colors.blue : Colors.red;
 
-    // สลับ thread อัตโนมัติเมื่อเชื่อมต่อกับอุปกรณ์ใหม่
+    // สถานะปลายทาง/เธรดปัจจุบัน
     final currentThread = conn.primaryThreadId;
-    if (currentThread != _lastThreadId) {
-      _lastThreadId = currentThread;
-      // ไม่ await เพื่อไม่บล็อก build แรก
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        context.read<MessageService>().setActiveThread(currentThread);
-      });
+    final peerPresence = (currentThread == null) ? null : conn.presenceForThread(currentThread);
+    final myPresence = conn.myPresence;
+
+    // helper: ฟอร์แมตระยะทาง
+    String _fmtMeters(double m) => m < 1000 ? '${m.toStringAsFixed(0)} ม.' : '${(m / 1000).toStringAsFixed(1)} กม.';
+
+    // ชิปเล็ก (ย้ายขึ้นมาก่อน presenceChip เพื่อแก้ referenced_before_declaration)
+    Widget _miniChip({required Color color, required IconData icon, required String label}) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: color.withOpacity(0.35)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: color, size: 14),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 12)),
+          ],
+        ),
+      );
     }
 
-    return Column(
+    // helper: ชิปสถานะ (ฉัน/ปลายทาง)
+    Widget presenceChip(PresenceMode mode, {bool mine = false}) {
+      switch (mode) {
+        case PresenceMode.rescue:
+          return _miniChip(
+            color: Colors.blue,
+            icon: Icons.volunteer_activism,
+            label: mine ? 'ฉัน: กู้ภัย' : 'ปลายทาง: กู้ภัย',
+          );
+        case PresenceMode.sos:
+          return _miniChip(
+            color: Colors.red,
+            icon: Icons.warning_amber_rounded,
+            label: mine ? 'ฉัน: SOS' : 'ปลายทาง: SOS',
+          );
+        case PresenceMode.idle:
+        default:
+          return _miniChip(
+            color: Colors.grey,
+            icon: Icons.person_outline,
+            label: mine ? 'ฉัน: ปกติ' : 'ปลายทาง: ปกติ',
+          );
+      }
+    }
+
+    // เนื้อหาหลักของหน้าแชท (เดิม return Column(...))
+    final Widget content = Column(
       children: [
-        // แถบสถานะการเชื่อมต่อ (แทนหัว SOS/หน่วยกู้ภัยเดิม)
+        // แถบสถานะการเชื่อมต่อ
         Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -516,32 +508,31 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Row(
                 children: [
+                  // แก้: ใช้สีตามโหมดเมื่อเชื่อมต่อ
                   Icon(
-                    _demoMode ? Icons.science : (isConnected ? Icons.link : Icons.link_off),
-                    color: _demoMode ? Colors.deepPurple : (isConnected ? Colors.green : Colors.grey),
+                    isConnected ? Icons.link : Icons.link_off,
+                    color: isConnected ? modeColor : Colors.grey,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _demoMode
-                          ? 'โหมดทดสอบ (ไม่มีการเชื่อมต่อจริง)'
-                          : (isConnected
-                              ? 'เชื่อมต่อแล้ว (${conn.connectedCount} อุปกรณ์)'
-                              : 'รอการเชื่อมต่ออุปกรณ์เพื่อเริ่มแชท'),
+                      isConnected
+                          ? 'เชื่อมต่อแล้ว (${conn.connectedCount} อุปกรณ์)'
+                          : 'รอการเชื่อมต่ออุปกรณ์เพื่อเริ่มแชท',
                       style: TextStyle(
-                        color: _demoMode ? Colors.black87 : (isConnected ? Colors.black87 : Colors.black54),
+                        color: isConnected ? Colors.black87 : Colors.black54,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
                   IconButton.filled(
-                    onPressed: canInteract ? _sendLocation : null, // แก้
+                    onPressed: canInteract ? _sendLocation : null,
                     icon: const Icon(Icons.location_on),
                     tooltip: 'ส่งตำแหน่ง',
                   ),
                   const SizedBox(width: 8),
                   IconButton.filled(
-                    onPressed: canInteract ? _sendSMSAlert : null, // แก้
+                    onPressed: canInteract ? _sendSMSAlert : null,
                     icon: const Icon(Icons.sms),
                     tooltip: 'ส่ง SMS ถึงเบอร์ติดต่อฉุกเฉิน',
                   ),
@@ -551,132 +542,129 @@ class _ChatScreenState extends State<ChatScreen> {
                     icon: Icon(_alarmOn ? Icons.volume_off : Icons.notification_important),
                     tooltip: _alarmOn ? 'หยุดสัญญาณเตือน' : 'เล่นสัญญาณเตือน',
                   ),
-                  // เพิ่ม: ปุ่ม Demo (เฉพาะ debug)
-                  if (kDebugMode) ...[
-                    const SizedBox(width: 8),
-                    Tooltip(
-                      message: _demoMode ? 'Demo mode: ON' : 'Demo mode: OFF',
-                      child: IconButton(
-                        onPressed: () async {
-                          setState(() => _demoMode = !_demoMode);
-                          if (_demoMode) {
-                            await context.read<MessageService>().setActiveThread(_demoThreadId);
-                            // ข้อความต้อนรับ
-                            _injectIncomingText('สวัสดี นี่คือโหมดทดสอบ คุณสามารถลองส่งข้อความ/รูป/เสียง/วิดีโอได้เลย');
-                          }
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(_demoMode ? 'Demo mode: ON' : 'Demo mode: OFF')),
-                            );
-                          }
-                        },
-                        icon: Icon(Icons.science, color: _demoMode ? Colors.deepPurple : Colors.black45),
-                      ),
-                    ),
-                  ],
                 ],
               ),
-              const SizedBox(height: 6),
-              const Text(
-                'ส่งข้อความ/รูป/วิดีโอผ่าน Bluetooth และ Wi‑Fi ใกล้เคียงอัตโนมัติ',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
-              ),
-            ],
-          ),
-        ),
-
-        // ถ้ามีหลาย thread ให้เลือกสลับได้อย่างง่าย (dropdown)
-        Builder(
-          builder: (_) {
-            final threads = context.watch<MessageService>().threadIds;
-            final active = context.watch<MessageService>().activeThreadId;
-            if (threads.length <= 1) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-              child: Row(
+              // ปุ่มสลับ “เพิ่มเติม/ย่อ” เพื่อลดพื้นที่ส่วนหัวของแชท (เริ่มต้น: ย่อ)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  const Icon(Icons.forum, size: 16, color: Colors.black54),
-                  const SizedBox(width: 8),
-                  const Text('บทสนทนา: ', style: TextStyle(fontSize: 12, color: Colors.black54)),
-                  const SizedBox(width: 8),
-                  DropdownButton<String>(
-                    value: active,
-                    items: threads
-                        .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
-                        .toList(),
-                    onChanged: (tid) {
-                      context.read<MessageService>().setActiveThread(tid);
-                    },
+                  TextButton.icon(
+                    onPressed: () => setState(() => _showMore = !_showMore),
+                    icon: Icon(_showMore ? Icons.expand_less : Icons.expand_more),
+                    label: Text(_showMore ? 'ย่อ' : 'เพิ่มเติม'),
                   ),
                 ],
               ),
-            );
-          },
-        ),
-
-        // ปุ่มส่งสื่อ: ไอคอนอย่างเดียว
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              IconButton.filledTonal(
-                onPressed: canInteract ? _pickImage : null, // แก้
-                icon: const Icon(Icons.image),
-                tooltip: 'รูปภาพ',
-              ),
-              IconButton.filledTonal(
-                onPressed: canInteract ? _pickVideo : null, // แก้
-                icon: const Icon(Icons.videocam),
-                tooltip: 'วิดีโอ',
-              ),
-              IconButton.filledTonal(
-                onPressed: canInteract ? _recordAudio : null, // แก้
-                icon: const Icon(Icons.mic),
-                tooltip: 'เสียง',
+              // เนื้อหารายละเอียด (สวิตช์ broadcast / ข้อความอธิบาย / ชิปสถานะ/ระยะ/ดีเลย์)
+              AnimatedCrossFade(
+                duration: const Duration(milliseconds: 180),
+                crossFadeState: _showMore ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                firstChild: const SizedBox.shrink(),
+                // แสดงแค่ 1 ชิป: สถานะ Multi-hop + จำนวนเครื่องที่เข้าถึงได้ตอนนี้
+                secondChild: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _miniChip(
+                      color: conn.isRelayOn() ? Colors.green : Colors.grey,
+                      icon: Icons.route,
+                      label: 'Multi-hop: ${conn.isRelayOn() ? 'เปิด' : 'ปิด'}',
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
 
-        Expanded(
-          child: (isConnected || _demoMode) // แก้: แสดงแชทได้ในเดโม
-              ? Consumer<MessageService>(
-                  builder: (context, service, child) {
-                    // กรอง: ซ่อน media ที่ไม่มีทั้ง path และ url เพื่อไม่ให้ขึ้นการ์ดเปล่า
-                    final raw = service.messages;
-                    final list = raw.where((m) {
-                      if (m.type != MessageType.media) return true;
-                      final hasPath = (m.filePath?.isNotEmpty ?? false);
-                      final hasUrl = (m.fileUrl?.isNotEmpty ?? false);
-                      return hasPath || hasUrl;
-                    }).toList();
-
-                    if (list.isEmpty) {
-                      return const Center(
-                        child: Text(
-                          'ยังไม่มีข้อความ\nเริ่มแชทได้เลย',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      );
-                    }
-                    return ListView.builder(
-                      reverse: true,
-                      itemCount: list.length,
-                      itemBuilder: (context, index) {
-                        final message = list[list.length - 1 - index];
-                        return _MessageBubble(message: message);
+        // ถ้ามีหลาย thread ให้โชว์ dropdown เฉพาะตอน “แสดงเพิ่มเติม”
+        if (_showMore)
+          Builder(
+            builder: (_) {
+              final threads = context.watch<MessageService>().threadIds;
+              final active = context.watch<MessageService>().activeThreadId;
+              if (threads.length <= 1) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Row(
+                  children: [
+                    const Icon(Icons.forum, size: 16, color: Colors.black54),
+                    const SizedBox(width: 8),
+                    const Text('บทสนทนา: ', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: active,
+                      items: threads
+                          .map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: (tid) {
+                        context.read<MessageService>().setActiveThread(tid);
                       },
-                    );
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+
+        Expanded(
+          child: isConnected
+              ? RefreshIndicator(
+                  onRefresh: () async {
+                    final tid = context.read<MessageService>().activeThreadId ?? currentThread;
+                    if (tid != null) {
+                      await context.read<MessageService>().loadThread(tid); // โหลดซ้ำจาก Cloud
+                    }
                   },
+                  child: Consumer<MessageService>(
+                    builder: (context, service, child) {
+                      // กรอง: ซ่อน media ที่ไม่มีทั้ง path และ url เพื่อไม่ให้ขึ้นการ์ดเปล่า
+                      final raw = service.messages;
+                      final list = raw.where((m) {
+                        if (m.type != MessageType.media) return true;
+                        final hasPath = (m.filePath?.isNotEmpty ?? false);
+                        final hasUrl = (m.fileUrl?.isNotEmpty ?? false);
+                        return hasPath || hasUrl;
+                      }).toList();
+
+                      if (list.isEmpty) {
+                        return const Center(
+                          child: Text(
+                            'ยังไม่มีข้อความ\nเริ่มแชทได้เลย',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        );
+                      }
+                      return ListView.builder(
+                        reverse: true,
+                        itemCount: list.length,
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        itemBuilder: (context, index) {
+                          final message = list[list.length - 1 - index];
+                          return _MessageBubble(message: message);
+                        },
+                      );
+                    },
+                  ),
                 )
-              : const Center(
-                  child: Text('รอการเชื่อมต่อ', style: TextStyle(color: Colors.grey)),
+              : RefreshIndicator(
+                  onRefresh: () async {
+                    // ยังไม่เชื่อมต่อ: พยายามรีเฟรช Nearby แบบเบาๆ (ถ้าต้องการ)
+                    await context.read<ConnectionService>().refreshNearby();
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: const [
+                      SizedBox(height: 80),
+                      Center(child: Text('รอการเชื่อมต่อ', style: TextStyle(color: Colors.grey))),
+                      SizedBox(height: 80),
+                    ],
+                  ),
                 ),
         ),
 
-        // ช่องพิมพ์ข้อความและปุ่มส่ง (ปิดการใช้งานถ้ายังไม่เชื่อมต่อ)
+        // ช่องพิมพ์ข้อความ + ไอคอนสื่อ (สไตล์ Messenger/IG)
         Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
@@ -691,11 +679,44 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           child: Row(
             children: [
+              // สื่อ: รูป/วิดีโอ/เสียง
+              IconButton.filledTonal(
+                onPressed: canInteract ? _pickImage : null,
+                tooltip: 'รูปภาพ',
+                icon: const Icon(Icons.image),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  padding: const EdgeInsets.all(8),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                onPressed: canInteract ? _pickVideo : null,
+                tooltip: 'วิดีโอ',
+                icon: const Icon(Icons.videocam),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  padding: const EdgeInsets.all(8),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton.filledTonal(
+                onPressed: canInteract ? _recordAudio : null,
+                tooltip: 'เสียง',
+                icon: const Icon(Icons.mic),
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(40, 40),
+                  padding: const EdgeInsets.all(8),
+                ),
+              ),
+              const SizedBox(width: 8),
+
+              // ช่องพิมพ์
               Expanded(
                 child: TextField(
                   controller: _messageController,
                   focusNode: _inputFocus,
-                  enabled: canInteract, // แก้
+                  enabled: canInteract,
                   decoration: const InputDecoration(
                     hintText: 'พิมพ์ข้อความ...',
                     border: OutlineInputBorder(),
@@ -705,8 +726,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+
+              // ส่งข้อความ
               IconButton(
-                onPressed: canInteract ? _sendMessage : null, // แก้
+                onPressed: canInteract ? _sendMessage : null,
                 icon: const Icon(Icons.send),
                 color: Colors.blue,
               ),
@@ -714,6 +737,22 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
       ],
+    );
+
+    // ถ้าเป็นแท็บใน HomeScreen ให้คืน content ตรงๆ
+    if (widget.embedded) {
+      return content;
+    }
+
+    // ถ้าเปิดเป็นหน้าเดี่ยว (ถูก push มาจาก DevicesScreen) ให้มี Scaffold ครอบ
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('แชท'),
+        backgroundColor: Colors.red,        // พื้นหลังแถบหัว: สีแดง (สื่อถึงเหตุฉุกเฉิน ให้สังเกตง่าย)
+        foregroundColor: Colors.white,      // สีตัวหนังสือ/ไอคอนบนแถบหัว: สีขาว (ตัดกับพื้นหลังให้อ่านง่าย)
+      ),
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(child: content),
     );
   }
 }
@@ -748,8 +787,9 @@ class _MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final localId = context.read<ConnectionService>().myDeviceId;
-    final isMe = localId != null ? message.senderId == localId : false;
+    // แก้: ใช้ชุด selfIds เพื่อระบุ “ฝั่งฉัน” ให้ถูกต้องทั้งก่อน/หลังได้ myDeviceId
+    final selfIds = context.read<ConnectionService>().selfIds;
+    final isMe = selfIds.contains(message.senderId);
     final isLocation = message.type == MessageType.location; // เพิ่ม: ตรวจชนิดตำแหน่ง
     final bgColor = message.type == MessageType.sos
         ? Colors.red.shade100
@@ -1115,9 +1155,9 @@ class _MediaPlaceholder extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
+    ); // ปิดวิดเจ็ต AspectRatio ให้ถูกต้อง
+  } // ปิดเมธอด build()
+} // ปิดคลาส _MediaPlaceholder
 
 /// พรีวิวแผนที่ย่อในฟองข้อความตำแหน่ง (กดเพื่อเปิดแผนที่เต็ม)
 class _LocationPreview extends StatelessWidget {

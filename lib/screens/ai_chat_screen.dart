@@ -58,8 +58,8 @@ class _AiChatScreenState extends State<AiChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI ช่วยเหลือเหตุฉุกเฉิน'),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
+        backgroundColor: Colors.red,   // หัวแอปสีแดง: คงธีม "ฉุกเฉิน" ให้สอดคล้องทั้งแอป
+        foregroundColor: Colors.white, // ตัวหนังสือ/ไอคอนสีขาว: อ่านชัดบนพื้นแดง
         actions: [
           IconButton(
             tooltip: 'ล้างบทสนทนา',
@@ -117,73 +117,87 @@ class _AiChatScreenState extends State<AiChatScreen> {
 
           // รายการบทสนทนา (โชว์ Avatar ฝั่งบอตให้แยกชัดเจน)
           Expanded(
-            child: svc.history.isEmpty
-                ? const Center(
-                    child: Text(
-                      'พิมพ์คำถามเกี่ยวกับเหตุฉุกเฉินได้เลย\nเช่น “เลือดออกมากทำอย่างไร”',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: svc.history.length,
-                    itemBuilder: (context, i) {
-                      final m = svc.history[i];
-                      final isBot = m.role == AiRole.bot;
+            child: RefreshIndicator(
+              onRefresh: () async {
+                await context.read<AiAssistantService>().diagnostics(); // รีเฟรชสถานะบริการ
+                if (mounted) setState(() {}); // กระตุ้นวาดใหม่
+              },
+              child: svc.history.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: const [
+                        SizedBox(height: 120),
+                        Center(
+                          child: Text(
+                            'พิมพ์คำถามเกี่ยวกับเหตุฉุกเฉินได้เลย\nเช่น “เลือดออกมากทำอย่างไร”',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                        SizedBox(height: 120),
+                      ],
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(12),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: svc.history.length,
+                      itemBuilder: (context, i) {
+                        final m = svc.history[i];
+                        final isBot = m.role == AiRole.bot;
 
-                      if (isBot) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // Avatar บอต
-                              CircleAvatar(
-                                radius: 14,
-                                backgroundColor: Colors.black87,
-                                child: Icon(Icons.smart_toy, size: 16, color: Colors.white),
-                              ),
-                              const SizedBox(width: 8),
-                              // กล่องข้อความบอต
-                              Flexible(
-                                child: Container(
-                                  padding: const EdgeInsets.all(12),
-                                  constraints: BoxConstraints(
-                                    maxWidth: MediaQuery.of(context).size.width * 0.8,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.red.shade50,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(color: Colors.red.shade100),
-                                  ),
-                                  child: Text(m.text),
+                        if (isBot) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Avatar บอต
+                                CircleAvatar(
+                                  radius: 14,
+                                  backgroundColor: Colors.black87,
+                                  child: Icon(Icons.smart_toy, size: 16, color: Colors.white),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 8),
+                                // กล่องข้อความบอต
+                                Flexible(
+                                  child: Container(
+                                    padding: const EdgeInsets.all(12),
+                                    constraints: BoxConstraints(
+                                      maxWidth: MediaQuery.of(context).size.width * 0.8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.shade50,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(color: Colors.red.shade100),
+                                    ),
+                                    child: Text(m.text),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+
+                        // ข้อความผู้ใช้ (ชิดขวา ไม่มี avatar)
+                        return Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            margin: const EdgeInsets.symmetric(vertical: 4),
+                            padding: const EdgeInsets.all(12),
+                            constraints: BoxConstraints(
+                              maxWidth: MediaQuery.of(context).size.width * 0.8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: Colors.blue.shade100),
+                            ),
+                            child: Text(m.text),
                           ),
                         );
-                      }
-
-                      // ข้อความผู้ใช้ (ชิดขวา ไม่มี avatar)
-                      return Align(
-                        alignment: Alignment.centerRight,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.all(12),
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.blue.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.blue.shade100),
-                          ),
-                          child: Text(m.text),
-                        ),
-                      );
-                    },
-                  ),
+                      },
+                    ),
+            ),
           ),
 
           // ช่องพิมพ์ + ปุ่มส่ง (โชว์วงกลมหมุนเมื่อส่ง)
